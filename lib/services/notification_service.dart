@@ -7,6 +7,18 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../models/models.dart';
 
+class ScheduledReminder {
+  final int offsetId;
+  final DateTime when;
+  final String label;
+
+  const ScheduledReminder({
+    required this.offsetId,
+    required this.when,
+    required this.label,
+  });
+}
+
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -20,7 +32,7 @@ class NotificationService {
   static const String _channelId = 'recuerdame_citas_24h';
   static const String _channelName = 'Recordatorios de citas médicas';
   static const String _channelDescription =
-      'Alertas con 24 horas de anticipación para citas médicas familiares.';
+      'Alertas con 24 h, 2 h, 1 h y 30 min de anticipación para citas médicas familiares.';
 
   Future<void> init() async {
     if (_initialized) return;
@@ -64,10 +76,54 @@ class NotificationService {
     );
   }
 
-  int _notificationIdFor(String appointmentId, {int offset = 0}) {
-    // Genera un entero positivo determinístico de 31 bits por cita
-    final base = appointmentId.hashCode & 0x3FFFFFFF;
-    return (base + offset) & 0x7FFFFFFF;
+  int _stableHash(String input) {
+    // FNV-1a 32-bit determinístico entre sesiones
+    var hash = 0x811c9dc5;
+    for (final unit in input.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    }
+    return hash & 0x0FFFFFFF;
+  }
+
+  int _notificationIdFor(String appointmentId, {required int offset}) {
+    final base = _stableHash(appointmentId);
+    return ((base << 3) + (offset & 0x07)) & 0x7FFFFFFF;
+  }
+
+  /// Construye la lista de alertas futuras para una cita:
+  /// principal (por defecto 24h) + 2h + 1h + 30min antes.
+  @visibleForTesting
+  static List<ScheduledReminder> buildReminderSchedule(
+    Appointment appt,
+    DateTime now,
+  ) {
+    if (appt.status != 'scheduled' || !appt.appointmentAt.isAfter(now)) {
+      return const [];
+    }
+
+    final candidates = <(int offsetId, Duration before, String label)>[
+      (
+        1,
+        Duration(hours: appt.reminderHoursBefore),
+        'En ${appt.reminderHoursBefore} h',
+      ),
+      (2, const Duration(hours: 2), 'En 2 horas'),
+      (3, const Duration(hours: 1), 'En 1 hora'),
+      (4, const Duration(minutes: 30), 'En 30 minutos'),
+    ];
+
+    final seenMinutes = <int>{};
+    final result = <ScheduledReminder>[];
+
+    for (final (offsetId, before, label) in candidates) {
+      if (!seenMinutes.add(before.inMinutes)) continue;
+      final when = appt.appointmentAt.subtract(before);
+      if (when.isAfter(now)) {
+        result.add(ScheduledReminder(offsetId: offsetId, when: when, label: label));
+      }
+    }
+    return result;
   }
 
   Future<void> syncAppointmentReminders(List<Appointment> appointments) async {
@@ -96,38 +152,22 @@ class NotificationService {
     final timeFmt = DateFormat('dd/MM HH:mm');
 
     for (final appt in appointments) {
-      if (appt.status != 'scheduled') continue;
-      if (!appt.appointmentAt.isAfter(now)) continue;
+      final reminders = buildReminderSchedule(appt, now);
+      if (reminders.isEmpty) continue;
 
       final patientName = appt.patient?.fullName ?? 'Familiar';
-      final reminderTime = appt.appointmentAt
-          .subtract(Duration(hours: appt.reminderHoursBefore));
-
-      final title = 'Cita próxima: $patientName (${appt.specialty})';
-      final body =
+      final detailsBody =
           'Fecha y hora: ${timeFmt.format(appt.appointmentAt)}\nDirección: ${appt.address}';
 
-      if (reminderTime.isAfter(now)) {
+      for (final reminder in reminders) {
+        final title = '${reminder.label}: $patientName (${appt.specialty})';
         await _scheduleOne(
-          id: _notificationIdFor(appt.id, offset: 1),
-          when: reminderTime,
+          id: _notificationIdFor(appt.id, offset: reminder.offsetId),
+          when: reminder.when,
           title: title,
-          body: 'En ${appt.reminderHoursBefore} h • $body',
+          body: detailsBody,
           payload: appt.id,
         );
-      } else {
-        // Si la cita se agendó con menos de 24h de antelación, avisar 2h antes si aún alcanza
-        final twoHoursBefore =
-            appt.appointmentAt.subtract(const Duration(hours: 2));
-        if (twoHoursBefore.isAfter(now)) {
-          await _scheduleOne(
-            id: _notificationIdFor(appt.id, offset: 2),
-            when: twoHoursBefore,
-            title: 'Cita hoy: $patientName (${appt.specialty})',
-            body: 'En 2 h • $body',
-            payload: appt.id,
-          );
-        }
       }
     }
   }
@@ -170,7 +210,8 @@ class NotificationService {
     await _plugin.show(
       id: 999999,
       title: 'Recuérdame está activo',
-      body: 'Recibirás alertas 24 horas antes de cada cita médica familiar.',
+      body:
+          'Recibirás alertas 24 h, 2 h, 1 h y 30 min antes de cada cita médica familiar.',
       notificationDetails: _details(),
     );
   }

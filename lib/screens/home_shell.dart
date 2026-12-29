@@ -539,7 +539,7 @@ class _HomeShellState extends State<HomeShell> {
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      'Aviso ${a.reminderHoursBefore}h antes',
+                                      'Avisos: ${a.reminderHoursBefore}h, 2h, 1h y 30m',
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                   ],

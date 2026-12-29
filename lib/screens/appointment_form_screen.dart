@@ -276,7 +276,8 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
             DropdownButtonFormField<int>(
               initialValue: _reminderHours,
               decoration: const InputDecoration(
-                labelText: 'Recordatorio automático',
+                labelText: 'Recordatorio principal',
+                helperText: 'Además te avisaremos 2 h, 1 h y 30 min antes',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.notifications_active_outlined),
               ),
