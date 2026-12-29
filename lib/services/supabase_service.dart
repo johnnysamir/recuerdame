@@ -40,6 +40,7 @@ class SupabaseService {
   }
 
   Future<void> signOut() async {
+    await clearTempExamCache();
     await _client.auth.signOut();
   }
 
@@ -252,10 +253,26 @@ class SupabaseService {
   Future<File> downloadExamToTempFile(ExamDocument doc) async {
     final bytes = await downloadExamBytes(doc.storagePath);
     final dir = await getTemporaryDirectory();
+    final examsDir = Directory('${dir.path}/recuerdame_exams');
+    if (!await examsDir.exists()) {
+      await examsDir.create(recursive: true);
+    }
     final safeName = doc.fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final file = File('${dir.path}/${doc.id}_$safeName');
+    final file = File('${examsDir.path}/${doc.id}_$safeName');
     await file.writeAsBytes(bytes, flush: true);
     return file;
+  }
+
+  Future<void> clearTempExamCache() async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final examsDir = Directory('${dir.path}/recuerdame_exams');
+      if (await examsDir.exists()) {
+        await examsDir.delete(recursive: true);
+      }
+    } catch (_) {
+      // Ignora errores de limpieza de caché temporal
+    }
   }
 
   Future<void> deleteExamDocument(ExamDocument doc) async {

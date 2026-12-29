@@ -14,6 +14,8 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  bool _isSyncing = false;
+  List<Appointment>? _pendingSyncAppointments;
 
   static const String _channelId = 'recuerdame_citas_24h';
   static const String _channelName = 'Recordatorios de citas médicas';
@@ -69,6 +71,24 @@ class NotificationService {
   }
 
   Future<void> syncAppointmentReminders(List<Appointment> appointments) async {
+    if (_isSyncing) {
+      _pendingSyncAppointments = List<Appointment>.from(appointments);
+      return;
+    }
+    _isSyncing = true;
+    try {
+      await _runSync(appointments);
+      while (_pendingSyncAppointments != null) {
+        final next = _pendingSyncAppointments!;
+        _pendingSyncAppointments = null;
+        await _runSync(next);
+      }
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  Future<void> _runSync(List<Appointment> appointments) async {
     if (!_initialized) await init();
 
     await _plugin.cancelAll();

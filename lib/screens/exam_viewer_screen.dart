@@ -111,6 +111,8 @@ class _UploadExamDialogState extends State<UploadExamDialog> {
     }
   }
 
+  static const int _maxFileSizeBytes = 15 * 1024 * 1024; // 15 MB
+
   Future<void> _upload() async {
     if (_titleCtrl.text.trim().isEmpty) {
       setState(() => _error = 'Escribe un título para el examen o laboratorio.');
@@ -118,6 +120,10 @@ class _UploadExamDialogState extends State<UploadExamDialog> {
     }
     if (_bytes == null || _fileName == null || _fileType == null) {
       setState(() => _error = 'Selecciona una foto JPG o un archivo PDF.');
+      return;
+    }
+    if (_bytes!.length > _maxFileSizeBytes) {
+      setState(() => _error = 'El archivo supera el límite máximo de 15 MB.');
       return;
     }
 

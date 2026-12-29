@@ -1,6 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -27,6 +29,9 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
   bool _loading = true;
+  bool _isSyncing = false;
+  bool _pendingReload = false;
+  Timer? _realtimeDebounce;
   String? _selectedPatientFilter;
   bool _showPastAppointments = false;
 
@@ -41,17 +46,28 @@ class _HomeShellState extends State<HomeShell> {
     _loadAll();
     _realtimeChannel = SupabaseService.instance.subscribeToFamilyChanges(
       familyId: widget.family.id,
-      onChanged: _loadAll,
+      onChanged: _scheduleRealtimeReload,
     );
   }
 
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
     SupabaseService.instance.unsubscribeChannel(_realtimeChannel);
     super.dispose();
   }
 
+  void _scheduleRealtimeReload() {
+    _realtimeDebounce?.cancel();
+    _realtimeDebounce = Timer(const Duration(milliseconds: 400), _loadAll);
+  }
+
   Future<void> _loadAll() async {
+    if (_isSyncing) {
+      _pendingReload = true;
+      return;
+    }
+    _isSyncing = true;
     try {
       final results = await Future.wait([
         SupabaseService.instance.getPatients(widget.family.id),
@@ -79,6 +95,12 @@ class _HomeShellState extends State<HomeShell> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Error al sincronizar: $e')),
         );
+      }
+    } finally {
+      _isSyncing = false;
+      if (_pendingReload && mounted) {
+        _pendingReload = false;
+        unawaited(_loadAll());
       }
     }
   }
@@ -226,15 +248,23 @@ class _HomeShellState extends State<HomeShell> {
             FilledButton(
               onPressed: () async {
                 if (nameCtrl.text.trim().isEmpty) return;
-                await SupabaseService.instance.savePatient(
-                  id: existing?.id,
-                  familyId: widget.family.id,
-                  fullName: nameCtrl.text,
-                  relationship: relCtrl.text,
-                  colorHex: selectedColor,
-                  notes: notesCtrl.text,
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop(true);
+                try {
+                  await SupabaseService.instance.savePatient(
+                    id: existing?.id,
+                    familyId: widget.family.id,
+                    fullName: nameCtrl.text,
+                    relationship: relCtrl.text,
+                    colorHex: selectedColor,
+                    notes: notesCtrl.text,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop(true);
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Error al guardar integrante: $e')),
+                    );
+                  }
+                }
               },
               child: const Text('Guardar'),
             ),
@@ -441,23 +471,35 @@ class _HomeShellState extends State<HomeShell> {
                                       ),
                                     PopupMenuButton<String>(
                                       onSelected: (value) async {
-                                        if (value == 'edit') {
-                                          await _openAppointmentForm(
-                                              existing: a);
-                                        } else if (value == 'upload') {
-                                          await _openUploadExam(
-                                            patientId: a.patientId,
-                                            appointmentId: a.id,
-                                          );
-                                        } else if (value == 'done') {
-                                          await SupabaseService.instance
-                                              .updateAppointmentStatus(
-                                                  a.id, 'completed');
-                                          await _loadAll();
-                                        } else if (value == 'delete') {
-                                          await SupabaseService.instance
-                                              .deleteAppointment(a.id);
-                                          await _loadAll();
+                                        try {
+                                          if (value == 'edit') {
+                                            await _openAppointmentForm(
+                                                existing: a);
+                                          } else if (value == 'upload') {
+                                            await _openUploadExam(
+                                              patientId: a.patientId,
+                                              appointmentId: a.id,
+                                            );
+                                          } else if (value == 'done') {
+                                            await SupabaseService.instance
+                                                .updateAppointmentStatus(
+                                                    a.id, 'completed');
+                                            await _loadAll();
+                                          } else if (value == 'delete') {
+                                            await SupabaseService.instance
+                                                .deleteAppointment(a.id);
+                                            await _loadAll();
+                                          }
+                                        } catch (e) {
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                    'Error en la acción: $e'),
+                                              ),
+                                            );
+                                          }
                                         }
                                       },
                                       itemBuilder: (_) => const [
@@ -657,9 +699,20 @@ class _HomeShellState extends State<HomeShell> {
                                 ),
                               );
                               if (ok == true) {
-                                await SupabaseService.instance
-                                    .deleteExamDocument(doc);
-                                await _loadAll();
+                                try {
+                                  await SupabaseService.instance
+                                      .deleteExamDocument(doc);
+                                  await _loadAll();
+                                } catch (e) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                            'Error al eliminar examen: $e'),
+                                      ),
+                                    );
+                                  }
+                                }
                               }
                             },
                           ),

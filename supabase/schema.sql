@@ -183,8 +183,16 @@ create policy "families_select_member" on public.families --Antigravity JSVH 202
   for select using (public.is_family_member(id)); --Antigravity JSVH 20261228
 
 drop policy if exists "families_update_member" on public.families; --Antigravity JSVH 20261228
-create policy "families_update_member" on public.families --Antigravity JSVH 20261228
-  for update using (public.is_family_member(id)); --Antigravity JSVH 20261228
+drop policy if exists "families_update_admin" on public.families; --Antigravity JSVH 20261228
+create policy "families_update_admin" on public.families --Antigravity JSVH 20261228
+  for update using ( --Antigravity JSVH 20261228
+    exists ( --Antigravity JSVH 20261228
+      select 1 from public.family_members fm --Antigravity JSVH 20261228
+      where fm.family_id = id --Antigravity JSVH 20261228
+        and fm.user_id = auth.uid() --Antigravity JSVH 20261228
+        and fm.role = 'admin' --Antigravity JSVH 20261228
+    ) --Antigravity JSVH 20261228
+  ); --Antigravity JSVH 20261228
 
 drop policy if exists "family_members_select_member" on public.family_members; --Antigravity JSVH 20261228
 create policy "family_members_select_member" on public.family_members --Antigravity JSVH 20261228
