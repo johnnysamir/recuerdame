@@ -113,7 +113,8 @@ create or replace function public.create_family_with_admin( --Antigravity JSVH 2
 returns public.families --Antigravity JSVH 20261228
 language plpgsql --Antigravity JSVH 20261228
 security definer --Antigravity JSVH 20261228
-set search_path = public --Antigravity JSVH 20261228
+--set search_path = public --Antigravity JSVH 20261229
+set search_path = public, extensions --Antigravity JSVH 20261229
 as $$ --Antigravity JSVH 20261228
 declare --Antigravity JSVH 20261228
   v_user_id uuid := auth.uid(); --Antigravity JSVH 20261228
@@ -124,7 +125,13 @@ begin --Antigravity JSVH 20261228
     raise exception 'Debes iniciar sesion para crear una familia'; --Antigravity JSVH 20261228
   end if; --Antigravity JSVH 20261228
 
-  v_code := upper(substr(encode(gen_random_bytes(4), 'hex'), 1, 6)); --Antigravity JSVH 20261228
+  --v_code := upper(substr(encode(gen_random_bytes(4), 'hex'), 1, 6)); --Antigravity JSVH 20261229
+  --Antigravity JSVH 20261229 INICIO
+  loop --Antigravity JSVH 20261229
+    v_code := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6)); --Antigravity JSVH 20261229
+    exit when not exists (select 1 from public.families where invite_code = v_code); --Antigravity JSVH 20261229
+  end loop; --Antigravity JSVH 20261229
+  --Antigravity JSVH 20261229 FIN
 
   insert into public.families (name, invite_code, created_by) --Antigravity JSVH 20261228
   values (trim(p_family_name), v_code, v_user_id) --Antigravity JSVH 20261228
